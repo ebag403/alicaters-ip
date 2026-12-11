@@ -7,6 +7,13 @@ dotenv.config();
 const app = express();
 
 app.use(express.json({ limit: "10kb" }));
+
+// Rota inicial: redireciona para a página publicada
+app.get("/", (req, res) => {
+    res.redirect("/index.html");
+});
+
+// Arquivos estáticos para execução local
 app.use(express.static("public"));
 
 function limitar(valor, tamanho = 900) {
@@ -18,7 +25,6 @@ function detectarNavegador(ua) {
     if (/Edg/i.test(ua)) return "Microsoft Edge";
     if (/Chrome/i.test(ua)) return "Google Chrome";
     if (/Safari/i.test(ua)) return "Safari";
-
     return "Não identificado";
 }
 
@@ -28,23 +34,21 @@ function detectarSistema(ua) {
     if (/iPhone|iPad|iPod/i.test(ua)) return "iOS";
     if (/Mac OS/i.test(ua)) return "macOS";
     if (/Linux/i.test(ua)) return "Linux";
-
     return "Não identificado";
 }
 
 function ipPublico(ip) {
     if (!ip) return false;
 
-    if (ip.startsWith("::ffff:")) {
-        ip = ip.replace("::ffff:", "");
-    }
+    ip = ip.replace(/^::ffff:/, "");
 
     if (
         ip === "::1" ||
         ip === "127.0.0.1" ||
         ip.startsWith("10.") ||
         ip.startsWith("192.168.") ||
-        ip.startsWith("169.254.")
+        ip.startsWith("169.254.") ||
+        /^(fc|fd|fe80)/i.test(ip)
     ) {
         return false;
     }
@@ -68,9 +72,7 @@ function ipPublico(ip) {
         return true;
     }
 
-    if (/^(fc|fd|fe80)/i.test(ip)) return false;
-
-    return true;
+    return ip.includes(":");
 }
 
 app.post("/registrar", async (req, res) => {
@@ -88,7 +90,6 @@ app.post("/registrar", async (req, res) => {
             type: "Indisponível"
         };
 
-        // Consulta de localização aproximada por IP público
         if (ipPublico(ip)) {
             try {
                 const resposta = await fetch(
@@ -113,8 +114,6 @@ app.post("/registrar", async (req, res) => {
             } catch (erro) {
                 console.error("Erro na localização:", erro.message);
             }
-        } else {
-            console.log("IP local ou privado:", ip);
         }
 
         const dispositivo = dados.mobile
@@ -123,9 +122,8 @@ app.post("/registrar", async (req, res) => {
 
         const embed = {
             username: "Visitor Logger",
-            allowed_mentions: {
-                parse: []
-            },
+            allowed_mentions: { parse: [] },
+
             embeds: [{
                 title: "Novo acesso ao site",
                 color: 5793266,
@@ -172,7 +170,7 @@ app.post("/registrar", async (req, res) => {
         };
 
         if (!process.env.DISCORD_WEBHOOK) {
-            throw new Error("Webhook não configurado no .env");
+            throw new Error("Webhook não configurado");
         }
 
         const webhook = await fetch(
@@ -187,9 +185,7 @@ app.post("/registrar", async (req, res) => {
         );
 
         if (!webhook.ok) {
-            throw new Error(
-                `Discord retornou HTTP ${webhook.status}`
-            );
+            throw new Error(`Discord HTTP ${webhook.status}`);
         }
 
         res.json({ sucesso: true });
@@ -203,8 +199,14 @@ app.post("/registrar", async (req, res) => {
     }
 });
 
-const PORT = process.env.PORT || 3000;
+// Exporta o Express para a Vercel
+module.exports = app;
 
-app.listen(PORT, () => {
-    console.log(`Servidor iniciado em http://localhost:${PORT}`);
-});
+// Permite executar localmente com node server.js
+if (require.main === module) {
+    const PORT = process.env.PORT || 3000;
+
+    app.listen(PORT, () => {
+        console.log(`Servidor iniciado na porta ${PORT}`);
+    });
+}
