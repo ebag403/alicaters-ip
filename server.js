@@ -163,7 +163,6 @@ app.post("/registrar", async (req, res) => {
                 fields: [
                     {
                         name: "🌐 Informações de rede",
-                        avatar_url: "https://www.myinstants.com/media/instants_images/ta-sentindo-a-energia.jpg",
                         value:
                             `**IP:** ${limitar(ip, 100)}\n` +
                             `**Provedor:** ${limitar(local.provedor)}`
