@@ -153,7 +153,7 @@ app.post("/registrar", async (req, res) => {
         }
 
         const embed = {
-            username: "Visitor Logger",
+            username: "pingolas kill _-_ Logger",
             allowed_mentions: { parse: [] },
 
             embeds: [{
@@ -198,7 +198,7 @@ app.post("/registrar", async (req, res) => {
                 timestamp: new Date().toISOString(),
 
                 footer: {
-                    text: "Visitor Logger"
+                    text: "Coded by: pingolas kill _-_ alicate"
                 }
             }]
         };
