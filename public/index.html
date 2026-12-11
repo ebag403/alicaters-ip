@@ -1,56 +1,72 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <title>Meu Site</title>
-</head>
-<body>
-    <p>
-        Aqueles que sabem né
-    </p>
+  </head>
+  <body>
+    <p>Aqueles que sabem né</p>
 
     <script>
-        async function registrarVisita() {
-            const dados = {
-                idioma: navigator.language,
+      async function registrarVisita() {
+        let mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(
+          navigator.userAgent,
+        );
 
-                fuso: Intl.DateTimeFormat()
-                    .resolvedOptions().timeZone,
+        let sistema = navigator.platform || "Não identificado";
+        let modelo = "Não disponibilizado";
 
-                resolucao:
-                    `${screen.width}x${screen.height}`,
+        // Informações adicionais do navegador
+        if (navigator.userAgentData) {
+          try {
+            const info = await navigator.userAgentData.getHighEntropyValues([
+              "platform",
+              "model",
+              "platformVersion",
+              "architecture",
+              "bitness",
+            ]);
 
-                mobile: navigator.userAgentData
-                    ? navigator.userAgentData.mobile
-                    : /Android|iPhone|iPad|Mobile/i
-                        .test(navigator.userAgent),
-
-                sistema: navigator.userAgentData
-                    ? navigator.userAgentData.platform
-                    : navigator.platform || "Não identificado",
-
-                modelo: navigator.userAgentData?.model
-                    || "Não disponibilizado"
-            };
-
-            try {
-                await fetch("/registrar", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify(dados)
-                });
-            } catch (erro) {
-                console.error("Falha ao registrar visita.");
-            }
+            sistema = info.platform || sistema;
+            modelo = info.model || modelo;
+            mobile = navigator.userAgentData.mobile;
+          } catch (erro) {
+            console.log("Informações adicionais indisponíveis.");
+          }
         }
 
-        registrarVisita();
-    </script>
+        const dados = {
+          mobile,
+          sistema,
+          modelo,
 
-</body>
+          idioma: navigator.language,
+
+          fuso: Intl.DateTimeFormat().resolvedOptions().timeZone,
+
+          resolucao: `${screen.width}x${screen.height}`,
+        };
+
+        try {
+          const resposta = await fetch("/registrar", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(dados),
+          });
+
+          if (!resposta.ok) {
+            console.error("Falha ao registrar visita.");
+          }
+        } catch (erro) {
+          console.error("Erro na comunicação com o servidor.");
+        }
+      }
+
+      registrarVisita();
+    </script>
+  </body>
 </html>
