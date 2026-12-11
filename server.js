@@ -1,124 +1,156 @@
 
 const express = require("express");
-const dotenv = require("dotenv");
-
-dotenv.config();
+require("dotenv").config();
 
 const app = express();
 
 app.use(express.json({ limit: "10kb" }));
 
-// Rota inicial: redireciona para a página publicada
 app.get("/", (req, res) => {
     res.redirect("/index.html");
 });
 
-// Arquivos estáticos para execução local
 app.use(express.static("public"));
 
 function limitar(valor, tamanho = 900) {
-    return String(valor || "Não identificado").slice(0, tamanho);
+    return String(valor || "Não disponibilizado").slice(0, tamanho);
+}
+
+function decodificar(valor) {
+    try {
+        return valor ? decodeURIComponent(valor) : "";
+    } catch {
+        return valor || "";
+    }
 }
 
 function detectarNavegador(ua) {
-    if (/Firefox/i.test(ua)) return "Firefox";
-    if (/Edg/i.test(ua)) return "Microsoft Edge";
-    if (/Chrome/i.test(ua)) return "Google Chrome";
-    if (/Safari/i.test(ua)) return "Safari";
+    if (/EdgA?\/|EdgiOS\//i.test(ua)) {
+        return "Microsoft Edge";
+    }
+
+    if (/Firefox\//i.test(ua)) return "Firefox";
+    if (/Chrome\//i.test(ua)) return "Google Chrome";
+    if (/Safari\//i.test(ua)) return "Safari";
+
     return "Não identificado";
 }
 
 function detectarSistema(ua) {
-    if (/Windows/i.test(ua)) return "Windows";
+    if (/Windows NT/i.test(ua)) return "Windows";
     if (/Android/i.test(ua)) return "Android";
     if (/iPhone|iPad|iPod/i.test(ua)) return "iOS";
-    if (/Mac OS/i.test(ua)) return "macOS";
+    if (/Mac OS X/i.test(ua)) return "macOS";
     if (/Linux/i.test(ua)) return "Linux";
+
     return "Não identificado";
 }
 
-function ipPublico(ip) {
-    if (!ip) return false;
+function obterIP(req) {
+    const encaminhado = req.get("x-forwarded-for");
 
-    ip = ip.replace(/^::ffff:/, "");
-
-    if (
-        ip === "::1" ||
-        ip === "127.0.0.1" ||
-        ip.startsWith("10.") ||
-        ip.startsWith("192.168.") ||
-        ip.startsWith("169.254.") ||
-        /^(fc|fd|fe80)/i.test(ip)
-    ) {
-        return false;
+    if (encaminhado) {
+        return encaminhado.split(",")[0].trim();
     }
 
-    const partes = ip.split(".");
-
-    if (partes.length === 4) {
-        const primeiro = Number(partes[0]);
-        const segundo = Number(partes[1]);
-
-        if (
-            primeiro === 0 ||
-            primeiro === 10 ||
-            primeiro === 127 ||
-            primeiro >= 224 ||
-            (primeiro === 172 && segundo >= 16 && segundo <= 31)
-        ) {
-            return false;
-        }
-
-        return true;
-    }
-
-    return ip.includes(":");
+    return req.get("x-real-ip") ||
+        req.socket.remoteAddress ||
+        "Não identificado";
 }
+
+const estados = {
+    AC: "Acre", AL: "Alagoas", AP: "Amapá",
+    AM: "Amazonas", BA: "Bahia", CE: "Ceará",
+    DF: "Distrito Federal", ES: "Espírito Santo",
+    GO: "Goiás", MA: "Maranhão", MT: "Mato Grosso",
+    MS: "Mato Grosso do Sul", MG: "Minas Gerais",
+    PA: "Pará", PB: "Paraíba", PR: "Paraná",
+    PE: "Pernambuco", PI: "Piauí", RJ: "Rio de Janeiro",
+    RN: "Rio Grande do Norte", RS: "Rio Grande do Sul",
+    RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina",
+    SP: "São Paulo", SE: "Sergipe", TO: "Tocantins"
+};
 
 app.post("/registrar", async (req, res) => {
     try {
         const ua = req.get("user-agent") || "";
         const dados = req.body || {};
 
-        const ip = req.ip.replace(/^::ffff:/, "");
+        // IP informado pela infraestrutura da Vercel
+        const ip = obterIP(req);
+
+        // Localização aproximada fornecida pela Vercel
+        const pais = req.get("x-vercel-ip-country");
+        const regiao = req.get("x-vercel-ip-country-region");
+        const cidade = decodificar(req.get("x-vercel-ip-city"));
+        const latitude = req.get("x-vercel-ip-latitude");
+        const longitude = req.get("x-vercel-ip-longitude");
+        const fusoGeo = req.get("x-vercel-ip-timezone");
+        const cep = req.get("x-vercel-ip-postal-code");
 
         let local = {
-            country: "Indisponível",
-            region: "Indisponível",
-            city: "Indisponível",
-            isp: "Indisponível",
-            type: "Indisponível"
+            pais: pais || "Indisponível",
+            estado: estados[regiao] || regiao || "Indisponível",
+            cidade: cidade || "Indisponível",
+            latitude: latitude || "Indisponível",
+            longitude: longitude || "Indisponível",
+            fuso: fusoGeo || "Indisponível",
+            cep: cep || "Indisponível",
+            provedor: "Indisponível"
         };
 
-        if (ipPublico(ip)) {
+        // Consulta complementar para identificar o provedor
+        if (
+            ip &&
+            ip !== "127.0.0.1" &&
+            ip !== "::1" &&
+            !ip.startsWith("192.168.") &&
+            !ip.startsWith("10.")
+        ) {
             try {
                 const resposta = await fetch(
-                    `https://ipwho.is/${encodeURIComponent(ip)}`
+                    `https://ipwho.is/${encodeURIComponent(ip)}`,
+                    { signal: AbortSignal.timeout(5000) }
                 );
 
-                if (!resposta.ok) {
-                    throw new Error("Falha na consulta de IP");
-                }
+                if (resposta.ok) {
+                    const geo = await resposta.json();
 
-                const geo = await resposta.json();
+                    if (geo.success) {
+                        local.provedor =
+                            geo.connection?.isp || "Indisponível";
 
-                if (geo.success) {
-                    local = {
-                        country: geo.country || "Indisponível",
-                        region: geo.region || "Indisponível",
-                        city: geo.city || "Indisponível",
-                        isp: geo.connection?.isp || "Indisponível",
-                        type: geo.type || "Indisponível"
-                    };
+                        local.pais =
+                            local.pais === "Indisponível"
+                                ? geo.country || local.pais
+                                : local.pais;
+
+                        local.estado =
+                            local.estado === "Indisponível"
+                                ? geo.region || local.estado
+                                : local.estado;
+
+                        local.cidade =
+                            local.cidade === "Indisponível"
+                                ? geo.city || local.cidade
+                                : local.cidade;
+                    }
                 }
             } catch (erro) {
-                console.error("Erro na localização:", erro.message);
+                console.log("Consulta complementar indisponível.");
             }
         }
+
+        const navegador = detectarNavegador(ua);
+        const sistema = detectarSistema(ua);
 
         const dispositivo = dados.mobile
             ? "Dispositivo móvel"
             : "Desktop ou notebook";
+
+        if (!process.env.DISCORD_WEBHOOK) {
+            throw new Error("Webhook não configurado.");
+        }
 
         const embed = {
             username: "Visitor Logger",
@@ -133,23 +165,25 @@ app.post("/registrar", async (req, res) => {
                         name: "🌐 Informações de rede",
                         value:
                             `**IP:** ${limitar(ip, 100)}\n` +
-                            `**Tipo de IP:** ${limitar(local.type)}\n` +
-                            `**Provedor:** ${limitar(local.isp)}`
+                            `**Provedor:** ${limitar(local.provedor)}`
                     },
                     {
                         name: "📍 Localização aproximada",
                         value:
-                            `**País:** ${limitar(local.country)}\n` +
-                            `**Estado:** ${limitar(local.region)}\n` +
-                            `**Cidade:** ${limitar(local.city)}`
+                            `**País:** ${limitar(local.pais)}\n` +
+                            `**Estado:** ${limitar(local.estado)}\n` +
+                            `**Cidade:** ${limitar(local.cidade)}\n` +
+                            `**CEP aproximado:** ${limitar(local.cep)}\n` +
+                            `**Latitude:** ${limitar(local.latitude)}\n` +
+                            `**Longitude:** ${limitar(local.longitude)}`
                     },
                     {
                         name: "💻 Dispositivo",
                         value:
                             `**Tipo:** ${limitar(dispositivo)}\n` +
                             `**Modelo:** ${limitar(dados.modelo)}\n` +
-                            `**Sistema:** ${limitar(dados.sistema || detectarSistema(ua))}\n` +
-                            `**Navegador:** ${limitar(detectarNavegador(ua))}`
+                            `**Sistema:** ${limitar(sistema)}\n` +
+                            `**Navegador:** ${limitar(navegador)}`
                     },
                     {
                         name: "📊 Informações adicionais",
@@ -168,10 +202,6 @@ app.post("/registrar", async (req, res) => {
                 }
             }]
         };
-
-        if (!process.env.DISCORD_WEBHOOK) {
-            throw new Error("Webhook não configurado");
-        }
 
         const webhook = await fetch(
             process.env.DISCORD_WEBHOOK,
@@ -194,15 +224,13 @@ app.post("/registrar", async (req, res) => {
         console.error("Erro:", erro.message);
 
         res.status(500).json({
-            erro: "Não foi possível registrar a visita"
+            erro: "Não foi possível registrar a visita."
         });
     }
 });
 
-// Exporta o Express para a Vercel
 module.exports = app;
 
-// Permite executar localmente com node server.js
 if (require.main === module) {
     const PORT = process.env.PORT || 3000;
 
